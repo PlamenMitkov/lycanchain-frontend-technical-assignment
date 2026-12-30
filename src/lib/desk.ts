@@ -90,14 +90,15 @@ async function sendAndConfirm(
   provider: Eip1193Provider,
   tx: { from: string; to: string; value?: string; data?: string },
 ): Promise<string> {
+  const chainId = (await provider.request({ method: 'eth_chainId' })) as string
+  if (!isLycanChain(chainId)) {
+    throw new Error('WrongNetwork')
+  }
   const hash = (await provider.request({
     method: 'eth_sendTransaction',
     params: [tx],
   })) as string
-  const receipt = await confirmTransaction(provider, hash)
-  if (receipt.status !== '0x1' && receipt.status !== '1') {
-    throw new Error('TransactionReverted')
-  }
+  await confirmTransaction(provider, hash)
   return hash
 }
 

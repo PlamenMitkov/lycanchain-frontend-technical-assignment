@@ -1,0 +1,25 @@
+# Lycan Desk assignment notes
+
+## Defects fixed
+
+| Area | Defect and why it was wrong | Fix |
+| --- | --- | --- |
+| Chain ID validation | `isLycanChain` accepted any non-empty ID, while `normalizeChainId` could partially parse malformed hex strings and allowed unsafe numeric values. Transactions could therefore be prepared for the wrong network. | Chain IDs are now parsed as complete decimal or `0x` values with safe-integer bounds, and only normalized ID `721` is accepted. Every desk transaction guards the network, including immediately before `eth_sendTransaction`, so a chain change during preparation still prevents submission. |
+| Wallet session events | The session never subscribed to `accountsChanged` or `chainChanged`. The UI could keep showing the original account and chain after the wallet changed. | The session registers and cleans up EIP-1193 listeners, updates state on both events, treats an empty account list as a disconnect, and ignores later events until reconnect. |
+| Balance refresh | Balance state was only loaded during explicit connect/transaction paths. Account and chain events could leave stale balances visible, including balances from another network. | Wallet-state subscription clears stale data, and an effect reloads the current account only on Lycan Mainnet. Disconnect also clears state, and successful transaction paths reload balances after receipt confirmation. |
+| Token precision | Amount parsing and formatting ignored `decimals` and always used 18 digits. OMEGA values were wrong by a factor of 10^12. | Parsing and formatting now use the supplied precision, remain entirely in `bigint`, trim insignificant zeroes, and reject empty, negative, zero, or over-precision inputs. |
+| Recipient validation | Any correctly shaped address was accepted; mixed-case addresses with an invalid EIP-55 checksum could be used. | Lowercase and uppercase addresses remain accepted. Mixed-case addresses are checked with `ethers.getAddress`; malformed, zero, and self-transfer recipients keep explicit contract errors. |
+| Staking and unbonding | `canClaimUnbonded` ignored both epochs and allowed any positive unbonding amount to claim immediately. This bypassed the two-epoch cooldown. | Claims now require a positive unbonding amount and `currentEpoch >= readyEpoch`. The mock records `requestEpoch + 2`, and the claim flow reports `UnbondingNotReady` before submitting. |
+| Spendable balance coverage | The mock created an arbitrary previously unseen recipient with a fresh 1000 LYC balance, making transfer tests and local state less realistic. Existing staked/unbonding exclusions were not covered clearly by tests. | Unknown mock accounts now begin with zero balances. Focused tests verify that staked and unbonding LYC cannot be transferred or swapped, and that only a matured claim returns unbonding LYC to spendable balance. |
+| Swap minimum received | `minReceived` ignored slippage and always returned the full quote, so the contract call did not protect the output with the requested limit. | The minimum uses integer floor arithmetic: `quote * (10000 - slippageBps) / 10000`, with integral slippage restricted to 1 through 500 bps. |
+| Transaction confirmation | `confirmTransaction` fabricated a successful receipt as soon as a hash existed. A reverted transaction could be reported as successful without querying the chain. | It validates the hash, polls `eth_getTransactionReceipt`, accepts only status `0x1` or `1`, throws `TransactionReverted` for other statuses, and has an explicit timeout for missing receipts. Transaction links and success UI are produced only after this confirmation. |
+| Explorer links | Links pointed to Etherscan rather than the Lycan explorer and preserved uppercase hash characters. | The helper uses `https://explorer.lycanchain.com/tx/<hash>`, validates the 32-byte hash shape, and lowercases it. |
+| Wrong-network UI state | Transaction actions remained enabled while the wallet was on another chain, and old balances could remain visible. | The desk displays the existing wrong-network switch state, clears stale snapshot data on wallet changes, and disables transaction actions until the active wallet is on Lycan Mainnet. The library guards remain authoritative even if the UI is bypassed. |
+
+## Verification added
+
+The contract suite now covers malformed chain IDs, token-specific precision, EIP-55 casing, every wrong-network operation, zero/fractional OMEGA units, wallet account removal/events, account balance refresh, integer quote/slippage rounding, receipt polling, and the exact unbonding boundary. It also checks that reverted transactions and overspending do not mutate balances.
+
+## Production monitoring risk
+
+Monitor the ratio and age of transactions that remain without a receipt, along with receipt reverts, confirmation timeouts, and wallet RPC failures. The desk protects the user by waiting for confirmation, but congested nodes, wallet RPC outages, or dropped transactions could otherwise look indistinguishable from a delayed confirmation without this telemetry.

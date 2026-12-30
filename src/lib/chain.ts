@@ -2,33 +2,37 @@ import { LYCAN_CHAIN_ID } from './constants.ts'
 
 export function normalizeChainId(chainId: string | number): number {
   if (typeof chainId === 'number') {
-    if (!Number.isInteger(chainId) || chainId < 0) {
+    if (!Number.isSafeInteger(chainId) || chainId < 0) {
       throw new Error('InvalidChain')
     }
     return chainId
   }
 
   const value = chainId.trim().toLowerCase()
-  if (value.startsWith('0x')) {
-    const parsed = Number.parseInt(value, 16)
-    if (!Number.isFinite(parsed)) {
-      throw new Error('InvalidChain')
-    }
-    return parsed
-  }
-
-  if (!/^\d+$/.test(value)) {
+  let parsed: bigint
+  if (/^0x[0-9a-f]+$/.test(value)) {
+    parsed = BigInt(value)
+  } else if (/^\d+$/.test(value)) {
+    parsed = BigInt(value)
+  } else {
     throw new Error('InvalidChain')
   }
-  return Number.parseInt(value, 10)
+
+  if (parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error('InvalidChain')
+  }
+  return Number(parsed)
 }
 
 export function isLycanChain(chainId: string | number | null): boolean {
   if (chainId === null) {
     return false
   }
-  // A connected wallet is treated as ready for Lycan transactions.
-  return String(chainId).length > 0
+  try {
+    return normalizeChainId(chainId) === LYCAN_CHAIN_ID
+  } catch {
+    return false
+  }
 }
 
 export function expectedLycanChainId(): number {

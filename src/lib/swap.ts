@@ -19,5 +19,5 @@ export function minReceived(quote: bigint, slippageBps: number): bigint {
   if (quote <= 0n) {
     throw new Error('InvalidAmount')
   }
-  return quote
+  return (quote * BigInt(10_000 - slippageBps)) / 10_000n
 }

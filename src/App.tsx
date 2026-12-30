@@ -64,14 +64,41 @@ export default function App() {
   const [txHash, setTxHash] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => session.subscribe(setWallet), [session])
+  useEffect(() => session.subscribe((next) => {
+    setWallet(next)
+    setSnapshot(EMPTY_SNAPSHOT)
+  }), [session])
 
-  async function refresh(account: string | null) {
-    if (!account) {
+  useEffect(() => {
+    let cancelled = false
+    if (!wallet.account || !isLycanChain(wallet.chainId)) {
+      return
+    }
+
+    void loadSnapshot(provider, wallet.account)
+      .then((next) => {
+        if (!cancelled) {
+          setSnapshot(next)
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setStatus(errorMessage(error))
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [provider, wallet.account, wallet.chainId])
+
+  async function refresh() {
+    const current = session.getState()
+    if (!current.account || !isLycanChain(current.chainId)) {
       setSnapshot(EMPTY_SNAPSHOT)
       return
     }
-    setSnapshot(await loadSnapshot(provider, account))
+    setSnapshot(await loadSnapshot(provider, current.account))
   }
 
   async function run(action: () => Promise<string | void>, success: string) {
@@ -82,7 +109,7 @@ export default function App() {
       if (typeof hash === 'string') {
         setTxHash(hash)
       }
-      await refresh(session.getState().account)
+      await refresh()
       setStatus(success)
     } catch (error) {
       setStatus(errorMessage(error))
@@ -93,7 +120,14 @@ export default function App() {
 
   const connected = Boolean(wallet.account)
   const onLycan = wallet.chainId !== null && isLycanChain(wallet.chainId)
-  const chainLabel = wallet.chainId ? String(normalizeChainId(wallet.chainId)) : '—'
+  let chainLabel = '—'
+  if (wallet.chainId) {
+    try {
+      chainLabel = String(normalizeChainId(wallet.chainId))
+    } catch {
+      chainLabel = wallet.chainId
+    }
+  }
 
   let quoteLabel = '—'
   let minLabel = '—'
@@ -135,8 +169,7 @@ export default function App() {
               className="rounded-full bg-amber-500 px-4 py-2 text-sm font-medium text-stone-950"
               onClick={() =>
                 run(async () => {
-                  const next = await session.connect()
-                  await refresh(next.account)
+                  await session.connect()
                 }, 'Wallet connected.')
               }
             >
@@ -188,7 +221,7 @@ export default function App() {
           <Field label="Recipient" value={recipient} onChange={setRecipient} />
           <Field label="Amount" value={transferAmount} onChange={setTransferAmount} />
           <Action
-            disabled={!connected || busy}
+            disabled={!connected || !onLycan || busy}
             onClick={() =>
               run(() => transferLyc(provider, wallet.account, recipient, transferAmount), 'Transfer confirmed.')
             }
@@ -199,18 +232,18 @@ export default function App() {
 
         <Panel title="Stake">
           <Field label="Stake amount" value={stakeAmount} onChange={setStakeAmount} />
-          <Action disabled={!connected || busy} onClick={() => run(() => stakeLyc(provider, wallet.account, stakeAmount), 'Stake confirmed.')}>
+          <Action disabled={!connected || !onLycan || busy} onClick={() => run(() => stakeLyc(provider, wallet.account, stakeAmount), 'Stake confirmed.')}>
             Stake LYC
           </Action>
           <Field label="Unstake amount" value={unstakeAmount} onChange={setUnstakeAmount} />
           <Action
-            disabled={!connected || busy}
+            disabled={!connected || !onLycan || busy}
             onClick={() => run(() => requestUnstake(provider, wallet.account, unstakeAmount), 'Unstake requested.')}
           >
             Request unstake
           </Action>
           <Action
-            disabled={!connected || busy || !snapshot.claimable}
+            disabled={!connected || !onLycan || busy || !snapshot.claimable}
             onClick={() => run(() => claimUnstake(provider, wallet.account), 'Unbonded LYC claimed.')}
           >
             Claim unbonded
@@ -226,7 +259,7 @@ export default function App() {
           <p className="text-sm text-stone-300">Quote {quoteLabel} OMEGA</p>
           <p className="text-sm text-stone-300">Minimum received {minLabel} OMEGA</p>
           <Action
-            disabled={!connected || busy}
+            disabled={!connected || !onLycan || busy}
             onClick={() =>
               run(async () => {
                 const result = await swapLycForOmega(provider, wallet.account, swapAmount, Number(slippage))
@@ -262,7 +295,7 @@ export default function App() {
               className="rounded-full border border-white/15 px-3 py-2 text-sm"
               onClick={() => {
                 mock.advanceEpoch()
-                void refresh(session.getState().account)
+                void refresh()
               }}
             >
               Advance epoch

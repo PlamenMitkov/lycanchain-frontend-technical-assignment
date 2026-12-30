@@ -11,7 +11,7 @@ import { fromHex, padUint, randomHash, toHex } from '../lib/hex.ts'
 import type { Eip1193Provider } from '../lib/provider.ts'
 import { quoteOmegaOut } from '../lib/swap.ts'
 
-type Listener = (...args: never[]) => void
+type Listener = (...args: unknown[]) => void
 
 type AccountState = {
   lyc: bigint
@@ -42,6 +42,16 @@ function freshAccount(): AccountState {
   return {
     lyc: STARTING_LYC,
     omega: STARTING_OMEGA,
+    staked: 0n,
+    unbonding: 0n,
+    readyEpoch: 0,
+  }
+}
+
+function emptyAccount(): AccountState {
+  return {
+    lyc: 0n,
+    omega: 0n,
     staked: 0n,
     unbonding: 0n,
     readyEpoch: 0,
@@ -149,7 +159,7 @@ export class MockLycanProvider implements Eip1193Provider {
     if (existing) {
       return existing
     }
-    const created = freshAccount()
+    const created = emptyAccount()
     this.books.set(key, created)
     return created
   }

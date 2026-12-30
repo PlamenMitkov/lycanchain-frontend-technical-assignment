@@ -3,7 +3,5 @@ export function canClaimUnbonded(
   readyEpoch: number,
   currentEpoch: number,
 ): boolean {
-  void readyEpoch
-  void currentEpoch
-  return unbonding > 0n
+  return unbonding > 0n && currentEpoch >= readyEpoch
 }
